@@ -1,0 +1,104 @@
+name: Build Alpine APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'custom/**'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    if: github.ref == 'refs/heads/main'
+
+    container:
+      image: alpine:3.23
+      options: --user root
+
+    defaults:
+      run:
+        shell: sh -e {0}
+
+    steps:
+      - name: Setup ARM64 compatibility
+        uses: laverdet/alpine-arm64@7f0f72ee2f71eb2324e5888e8b6e42b1b53e6160
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Alpine Linux
+        run: |
+          apk add --no-cache \
+            alpine-sdk coreutils curl findutils git xz openssl github-cli
+          uname -m
+          cat /etc/alpine-release
+          gcc -dumpmachine
+
+      - name: Install build dependencies
+        working-directory: custom/uhd-mpm
+        run: |
+          . ./APKBUILD
+          apk add --no-cache $makedepends $depends
+
+      - name: Build and sign APK
+        working-directory: custom/uhd-mpm
+        env:
+          APK_PRIVATE_KEY: ${{ secrets.APK_PRIVATE_KEY }}
+          APK_PUBLIC_KEY: ${{ secrets.APK_PUBLIC_KEY }}
+          SETFATTR: "true"
+        run: |
+          set -eu
+          test -n "$APK_PRIVATE_KEY"
+          test -n "$APK_PUBLIC_KEY"
+          mkdir -p "$HOME/.abuild" "$GITHUB_WORKSPACE/packages"
+          KEY="$HOME/.abuild/thunderzu.rsa"
+          trap 'rm -f "$KEY" "$KEY.derived" "$KEY.expected"' EXIT
+          umask 077
+          printf '%s\n' "$APK_PRIVATE_KEY" > "$KEY"
+          printf '%s\n' "$APK_PUBLIC_KEY" > "$KEY.pub"
+          unset APK_PRIVATE_KEY APK_PUBLIC_KEY
+          chmod 600 "$KEY"
+          chmod 644 "$KEY.pub"
+
+          # Verify the public key matches the private key.
+          openssl pkey -in "$KEY" -pubout -outform DER -out "$KEY.derived"
+          openssl pkey -pubin -in "$KEY.pub" -outform DER -out "$KEY.expected"
+          cmp "$KEY.derived" "$KEY.expected"
+          printf 'PACKAGER_PRIVKEY="%s"\n' "$KEY" > "$HOME/.abuild/abuild.conf"
+          install -m644 "$KEY.pub" /etc/apk/keys/
+          umask 022
+          install -m644 "$KEY.pub" "$GITHUB_WORKSPACE/packages/thunderzu.rsa.pub"
+          abuild -F -P "$GITHUB_WORKSPACE/packages"
+
+      - name: Verify packages
+        run: |
+          set -- packages/custom/aarch64/*.apk
+          test -f "$1"
+          for pkg in "$@"; do
+            apk verify "$pkg"
+          done
+          test -f packages/custom/aarch64/APKINDEX.tar.gz
+          ls -lhR packages/
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Alpine ARM64 APK - $TAG" \
+            --notes "Alpine 3.23 aarch64 build from commit $GITHUB_SHA" \
+            packages/custom/aarch64/*.apk \
+            packages/custom/aarch64/APKINDEX.tar.gz \
+            packages/thunderzu.rsa.pub
