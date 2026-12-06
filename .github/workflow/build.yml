@@ -1,0 +1,90 @@
+
+name: Build Alpine APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'custom/**'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+
+    container:
+      image: alpine:3.23
+
+    defaults:
+      run:
+        shell: sh -e {0}
+
+    steps:
+      # ARM64 Alpine compatibility workaround
+      - name: Setup ARM64 compatibility
+        uses: laverdet/alpine-arm64@7f0f72ee2f71eb2324e5888e8b6e42b1b53e6160
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Alpine Linux
+        run: |
+          apk add --no-cache \
+            alpine-sdk \
+            coreutils \
+            curl \
+            findutils \
+            git \
+            xz \
+            openssl
+
+          uname -m
+          cat /etc/alpine-release
+          gcc -dumpmachine
+
+      - name: Install build dependencies
+        working-directory: custom/uhd-mpm
+        run: |
+          . ./APKBUILD
+          apk add --no-cache $makedepends $depends
+
+      - name: Generate signing key
+        run: |
+          abuild-keygen -a -n
+
+          cp "$HOME"/.abuild/*.rsa.pub /etc/apk/keys/
+
+          mkdir -p "$GITHUB_WORKSPACE/packages"
+
+          cp "$HOME"/.abuild/*.rsa.pub \
+            "$GITHUB_WORKSPACE/packages/"
+
+      - name: Build APK
+        working-directory: custom/uhd-mpm
+        env:
+          SETFATTR: "true"
+        run: |
+          abuild -F \
+            -P "$GITHUB_WORKSPACE/packages"
+
+      - name: List packages
+        run: |
+          find packages -type f
+          du -ah packages
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: alpine-apk-aarch64
+          path: packages/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+

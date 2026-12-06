@@ -1,0 +1,37 @@
+diff --git a/mpm/CMakeLists.txt b/mpm/CMakeLists.txt
+index 0d989dc..fdd2302 100644
+--- a/mpm/CMakeLists.txt
++++ b/mpm/CMakeLists.txt
+@@ -179,7 +179,6 @@ if(NOT ENABLE_SIM)
+     set_target_properties(usrp-periphs PROPERTIES VERSION "${MPM_VERSION_MAJOR}.${MPM_VERSION_API}.${MPM_VERSION_ABI}")
+     set_target_properties(usrp-periphs PROPERTIES SOVERSION ${MPM_VERSION_MAJOR})
+ 
+-    add_subdirectory(systemd)
+     add_subdirectory(tools)
+ endif(NOT ENABLE_SIM)
+ 
+diff --git a/mpm/python/usrp_mpm/sys_utils/watchdog.py b/mpm/python/usrp_mpm/sys_utils/watchdog.py
+index a4e7ee2..e0181b9 100644
+--- a/mpm/python/usrp_mpm/sys_utils/watchdog.py
++++ b/mpm/python/usrp_mpm/sys_utils/watchdog.py
+@@ -11,7 +11,10 @@ import os
+ import threading
+ import time
+ 
+-from systemd import daemon
++try:
++    from systemd import daemon
++except ImportError:
++    daemon = None
+ 
+ MPM_WATCHDOG_DEFAULT_TIMEOUT = 30
+ # How often per watchdog interval we send a ping
+@@ -23,7 +26,7 @@ def has_watchdog():
+ 
+     We do this by checking on a set value for WATCHDOG_USEC.
+     """
+-    return bool(os.environ.get("WATCHDOG_USEC", False))
++    return daemon is not None and bool(os.environ.get("WATCHDOG_USEC", False))
+ 
+ 
+ def transfer_control(pid):

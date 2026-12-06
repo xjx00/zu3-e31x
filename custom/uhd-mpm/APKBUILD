@@ -1,0 +1,66 @@
+pkgname=uhd-mpm
+pkgver=4.11.0.0
+pkgrel=0
+_commit=0d7ed3b1a4e301032b0c6b04799d7631c5098528
+pkgdesc="USRP Module Peripheral Manager for E310"
+url="https://github.com/EttusResearch/uhd"
+arch="aarch64"
+license="GPL-3.0-or-later"
+
+options="!check"
+
+depends="
+    python3~3.12
+    py3-gevent
+    py3-grpcio
+    py3-protobuf
+    py3-udev
+    py3-pyroute2
+    py3-six
+    py3-netaddr
+    py3-libgpiod
+"
+
+makedepends="
+    cmake
+    ninja
+    boost-dev
+    python3-dev
+    py3-mako
+    py3-setuptools
+    eudev-dev
+    linux-headers
+    pkgconf
+    protobuf-dev
+    protoc
+    grpc-plugins
+"
+
+source="
+    uhd-$_commit.tar.gz::https://github.com/EttusResearch/uhd/archive/$_commit.tar.gz
+    alpine.patch
+"
+
+builddir="$srcdir/uhd-$_commit"
+
+build() {
+    cmake -S mpm -B build -G Ninja \
+        -DMPM_DEVICE=e31x \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_INSTALL_LIBDIR=lib \
+        -DPYTHON_EXECUTABLE=/usr/bin/python3 \
+        -DMPM_VERSION="$pkgver-g0d7ed3b1" \
+        -DENABLE_LIBMPM=ON \
+        -DENABLE_REGMAPS=ON
+
+    cmake --build build --parallel 8
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}
+sha512sums="
+d4ca7b494e9deddbd8c20cd29f5c13bece79fc45c3387beb4de287fd260a3ac11e9c109c5eb4429d88f12c48349ae2cdb04f95d4c32c58cd399e025ac306986f  uhd-0d7ed3b1a4e301032b0c6b04799d7631c5098528.tar.gz
+5f5ddbf2ad396bd6393ab92b61e38135679e612b6b5f066229226ca36d4656342b777457bfc6a5423f623df26fcf5d78d5aeb589c9abe20b1caec0ceb04845f7  alpine.patch
+"
