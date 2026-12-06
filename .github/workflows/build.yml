@@ -11,14 +11,18 @@ on:
       - '.github/workflows/build.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+
+    if: github.ref == 'refs/heads/main'
 
     container:
       image: alpine:3.23
+      options: --user root
 
     defaults:
       run:
@@ -34,6 +38,7 @@ jobs:
         with:
           persist-credentials: false
 
+      # Install build environment
       - name: Setup Alpine Linux
         run: |
           apk add --no-cache \
@@ -43,48 +48,100 @@ jobs:
             findutils \
             git \
             xz \
-            openssl
+            openssl \
+            github-cli
 
           uname -m
           cat /etc/alpine-release
           gcc -dumpmachine
 
+      # Install dependencies from APKBUILD
       - name: Install build dependencies
         working-directory: custom/uhd-mpm
         run: |
           . ./APKBUILD
           apk add --no-cache $makedepends $depends
 
-      - name: Generate signing key
-        run: |
-          abuild-keygen -a -n
-
-          cp "$HOME"/.abuild/*.rsa.pub /etc/apk/keys/
-
-          mkdir -p "$GITHUB_WORKSPACE/packages"
-
-          cp "$HOME"/.abuild/*.rsa.pub \
-            "$GITHUB_WORKSPACE/packages/"
-
-      - name: Build APK
+      # Restore fixed signing key and build APK
+      - name: Build and sign APK
         working-directory: custom/uhd-mpm
         env:
+          APK_PRIVATE_KEY: ${{ secrets.APK_PRIVATE_KEY }}
           SETFATTR: "true"
         run: |
+          set -eu
+
+          test -n "$APK_PRIVATE_KEY"
+
+          mkdir -p "$HOME/.abuild"
+          mkdir -p "$GITHUB_WORKSPACE/packages"
+
+          KEY="$HOME/.abuild/thunderzu.rsa"
+
+          # Remove private key when this step exits
+          trap 'rm -f "$KEY"' EXIT
+
+          # Restore private key
+          umask 077
+          printf '%s\n' "$APK_PRIVATE_KEY" > "$KEY"
+          chmod 600 "$KEY"
+          unset APK_PRIVATE_KEY
+
+          # Generate public key
+          openssl rsa \
+            -in "$KEY" \
+            -pubout \
+            -out "$KEY.pub"
+
+          chmod 644 "$KEY.pub"
+
+          # Configure abuild
+          printf 'PACKAGER_PRIVKEY="%s"\n' "$KEY" \
+            > "$HOME/.abuild/abuild.conf"
+
+          # Install public key
+          install -m644 "$KEY.pub" /etc/apk/keys/
+
+          # Restore normal file creation permissions
+          umask 022
+
+          # Export public key
+          install -m644 "$KEY.pub" \
+            "$GITHUB_WORKSPACE/packages/thunderzu.rsa.pub"
+
+          # Build APK
           abuild -F \
             -P "$GITHUB_WORKSPACE/packages"
 
-      - name: List packages
+      # Verify generated packages
+      - name: Verify packages
         run: |
-          find packages -type f
-          du -ah packages
+          set -- packages/custom/aarch64/*.apk
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: alpine-apk-aarch64
-          path: packages/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
+          test -f "$1"
+
+          for pkg in "$@"; do
+            apk verify "$pkg"
+          done
+
+          test -f packages/custom/aarch64/APKINDEX.tar.gz
+          test -f packages/thunderzu.rsa.pub
+
+          ls -lhR packages/
+
+      # Publish raw files directly to GitHub Releases
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Alpine ARM64 APK - $TAG" \
+            --notes "Alpine 3.23 aarch64 build from commit $GITHUB_SHA" \
+            packages/custom/aarch64/*.apk \
+            packages/custom/aarch64/APKINDEX.tar.gz \
+            packages/thunderzu.rsa.pub
 
