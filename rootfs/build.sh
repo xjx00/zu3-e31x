@@ -15,8 +15,15 @@ ARCH=aarch64
 GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-xjx00/zu3-e31x}"
 APK_TAG="${APK_TAG:-}"
 HOSTNAME="${ROOTFS_HOSTNAME:-ThunderZU}"
-IP_ADDRESS="${ROOTFS_IP:-192.168.10.2/24}"
-NETWORK_IF="${ROOTFS_INTERFACE:-eth0}"
+# PL NIXGE is the internal PS-to-FPGA interface; PS GEM3 is external.
+INTERNAL_IF="${ROOTFS_INTERNAL_IF:-eth0}"
+INTERNAL_IP="${ROOTFS_INTERNAL_IP:-169.254.0.1/24}"
+EXTERNAL_IF="${ROOTFS_EXTERNAL_IF:-${ROOTFS_INTERFACE:-eth1}}"
+EXTERNAL_IP="${ROOTFS_EXTERNAL_IP:-${ROOTFS_IP:-192.168.10.2/24}}"
+# Alpine's iptables defaults to nf_tables; select legacy for xtables-only kernels.
+IPTABLES_BACKEND="${ROOTFS_IPTABLES_BACKEND:-nft}"
+# Temporary compatibility fix for older MPM APKs; remove after fixing APKBUILD.
+PATCH_PYROUTE2="${ROOTFS_PATCH_PYROUTE2:-1}"
 CONSOLE=ttyPS0
 BAUDRATE=115200
 IMAGE="thunderzu-alpine-${ARCH}.cpio.gz"
@@ -31,9 +38,16 @@ PACKAGES="
     udev-init-scripts-openrc
     iproute2
     ethtool
+    iptables
     bash
 "
 
+case "$IPTABLES_BACKEND" in
+    nft) ;;
+    legacy) PACKAGES="$PACKAGES iptables-legacy" ;;
+    *) echo "Unknown iptables backend: $IPTABLES_BACKEND" >&2; exit 1 ;;
+esac
+[[ "$INTERNAL_IF" != "$EXTERNAL_IF" ]] || { echo 'Internal and external interfaces must differ' >&2; exit 1; }
 [[ $(id -u) == 0 && $(uname -m) == "$ARCH" ]]
 [[ -n ${APK_PUBLIC_KEY:-} ]]
 mkdir -p "$BUILD" "$OUTPUT"
@@ -91,9 +105,15 @@ cat > "$ROOTFS/etc/network/interfaces" <<NET
 auto lo
 iface lo inet loopback
 
-auto $NETWORK_IF
-iface $NETWORK_IF inet static
-    address $IP_ADDRESS
+# PL NIXGE: Linux-side address, not the FPGA CHDR endpoint (169.254.0.2).
+auto $INTERNAL_IF
+iface $INTERNAL_IF inet static
+    address $INTERNAL_IP
+
+# PS GEM3: physical external port for UHD discovery, RPC and forwarded CHDR.
+auto $EXTERNAL_IF
+iface $EXTERNAL_IF inet static
+    address $EXTERNAL_IP
 NET
 
 # Enable the same OpenRC services as the previous build script.
@@ -122,6 +142,25 @@ if [[ -d "$BASE_DIR/overlay" ]]; then
     cp -a "$BASE_DIR/overlay/." "$ROOTFS/"
 fi
 
+# Enable forwarding after applying any overlay. Do not install/start a separate
+# firewall service: MPM owns the CHDR NAT rules and installs them on session init.
+mkdir -p "$ROOTFS/etc/sysctl.d"
+printf '%s\n' 'net.ipv4.ip_forward = 1' > "$ROOTFS/etc/sysctl.d/99-thunderzu.conf"
+# OpenRC may apply /etc/sysctl.conf last; keep the setting consistent.
+if [[ -f "$ROOTFS/etc/sysctl.conf" ]]; then
+    sed -i '/^[[:space:]]*net\.ipv4\.ip_forward[[:space:]]*=/d' "$ROOTFS/etc/sysctl.conf"
+fi
+printf '\n%s\n' 'net.ipv4.ip_forward = 1' >> "$ROOTFS/etc/sysctl.conf"
+
+if [[ "$IPTABLES_BACKEND" == legacy ]]; then
+    # MPM invokes the unqualified executable name "iptables".
+    # Alpine v3.23 installs legacy binaries separately under /usr/sbin.
+    for cmd in iptables iptables-save iptables-restore; do
+        test -x "$ROOTFS/usr/sbin/$cmd-legacy"
+        ln -sfn "$cmd-legacy" "$ROOTFS/usr/sbin/$cmd"
+    done
+fi
+
 # ThunderZU development console: normal getty/login with an empty root password.
 # Apply after overlay so the console and account settings are consistent.
 sed -i '/^[[:space:]]*tty[1-6]::respawn:/s/^/# /' "$ROOTFS/etc/inittab"
@@ -147,6 +186,25 @@ for level in "$ROOTFS"/etc/runlevels/*; do
 done
 : > "$ROOTFS/etc/modules"
 
+# hwclock is a virtual clock provider and can be selected as a dependency even
+# after its runlevel links are removed. Use OpenRC's native no-op clock provider.
+rc_add osclock boot
+
+# Initialize the clock before the first OpenRC sysinit action. The build time is
+# only a lower bound, not a substitute for a real RTC or network time source.
+cat > "$ROOTFS/etc/early-clock" <<'EARLY_CLOCK'
+#!/bin/sh
+build_time="$(cat /etc/build-time)" || exit 0
+current_time="$(date +%s)" || exit 0
+if [ "$current_time" -lt "$build_time" ]; then
+    date -u -s "@$build_time" >/dev/null || echo 'Unable to set initial system clock' >&2
+fi
+exit 0
+EARLY_CLOCK
+chmod 755 "$ROOTFS/etc/early-clock"
+sed -i '/^::sysinit:\/etc\/early-clock$/d' "$ROOTFS/etc/inittab"
+sed -i '1i::sysinit:/etc/early-clock' "$ROOTFS/etc/inittab"
+
 # The current kernel does not expose this BPF sysctl.
 for file in "$ROOTFS/etc/sysctl.conf" \
     "$ROOTFS"/etc/sysctl.d/*.conf \
@@ -155,6 +213,34 @@ for file in "$ROOTFS/etc/sysctl.conf" \
     sed -i '/^[[:space:]]*kernel\.unprivileged_bpf_disabled[[:space:]]*=/s/^/# /' "$file"
 done
 
+# Persist the board-tested pyroute2 workaround even if the selected release
+# contains the old net.py. Prefer fixing alpine.patch in the next APK release.
+if [[ "$PATCH_PYROUTE2" == 1 ]]; then
+    chroot "$ROOTFS" /usr/bin/python3 - <<'PYROUTE2'
+from pathlib import Path
+import re
+from usrp_mpm.sys_utils import net
+
+path = Path(net.__file__)
+source = path.read_text()
+old = '''link_infos = ipr.filter_messages(
+                    lambda x: x.get_attr("IFLA_IFNAME") == ifname, ipr.link("dump")
+                )'''
+new = '''link_infos = list(ipr.filter_messages(
+                    lambda x: x.get_attr("IFLA_IFNAME") == ifname, ipr.link("dump")
+                ))'''
+if re.search(r"link_infos\s*=\s*list\(\s*ipr\.filter_messages\(", source):
+    print("[BUILD] pyroute2 compatibility fix already present")
+elif source.count(old) == 1:
+    updated = source.replace(old, new, 1)
+    compile(updated, str(path), "exec")
+    path.write_text(updated)
+    print("[BUILD] Applied pyroute2 generator-to-list compatibility fix")
+else:
+    raise SystemExit("Unexpected MPM net.py; review patch or set ROOTFS_PATCH_PYROUTE2=0 for a verified fixed APK")
+PYROUTE2
+fi
+
 # Verify the installed package and the custom module (without opening hardware).
 chroot "$ROOTFS" /bin/sh -ec '
     test -x /init
@@ -162,10 +248,24 @@ chroot "$ROOTFS" /bin/sh -ec '
     test -x /bin/sh
     grep -Fxq "ttyPS0::respawn:/sbin/getty -L 115200 ttyPS0 vt100" /etc/inittab
     grep -q "^root::" /etc/shadow
+    test -L /etc/runlevels/boot/osclock
+    grep -Fxq "net.ipv4.ip_forward = 1" /etc/sysctl.d/99-thunderzu.conf
+    command -v iptables
+    iptables --version
     apk info -e uhd-mpm
     python3 -c "import usrp_mpm; from usrp_mpm.periph_manager.e31x import e31x; assert e31x.description.startswith(\"ThunderZU\")"
 '
 rm -rf "$ROOTFS/var/cache/apk/"* "$ROOTFS/tmp/"*
+
+# Record the timestamp after all configuration and verification are complete.
+# Account for any future mtimes in files copied from a filesystem overlay.
+latest_mtime="$(find "$ROOTFS/etc" -printf '%T@\n' | sort -nr | sed -n '1p')"
+now="$(date +%s)"
+latest_mtime="${latest_mtime%%.*}"
+if [[ "$latest_mtime" =~ ^[0-9]+$ ]] && (( latest_mtime > now )); then
+    now="$latest_mtime"
+fi
+printf '%s\n' "$now" > "$ROOTFS/etc/build-time"
 
 # Build a Linux initramfs rather than a container tarball.
 (
