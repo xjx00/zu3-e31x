@@ -1,0 +1,64 @@
+diff --git a/mpm/python/CMakeLists.txt b/mpm/python/CMakeLists.txt
+index 4ac6d61..62594dc 100644
+--- a/mpm/python/CMakeLists.txt
++++ b/mpm/python/CMakeLists.txt
+@@ -117,40 +117,34 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/usrp_hwd.py" "${CMAKE_CURRENT_BINARY
+ # Generate gRPC/protobuf Python stubs from .proto file
+ ########################################################################
+ 
+-find_package(Protobuf)
+-find_program(GRPC_PYTHON_PLUGIN grpc_python_plugin)
+-
+-if(NOT Protobuf_PROTOC_EXECUTABLE)
+-    message(FATAL_ERROR "protoc not found! Install protobuf-compiler.")
+-endif()
+-if(NOT GRPC_PYTHON_PLUGIN)
+-    message(FATAL_ERROR "grpc_python_plugin not found! Install protobuf-compiler-grpc.")
+-endif()
+-
+ set(PROTO_DIR "${UHD_SOURCE_DIR}/lib/usrp/common")
+ set(PROTO_FILE "${PROTO_DIR}/mpm_server.proto")
+ set(PROTO_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+-set(GRPC_CUSTOM_PATH "usrp_mpm")
+-
+-protobuf_generate(
+-    OUT_VAR MPM_SERVER_PROTO_PYTHON_FILES
+-    LANGUAGE python
+-    APPEND_PATH ${PROTO_DIR}
+-    PROTOS ${PROTO_FILE}
+-    PROTOC_OUT_DIR ${PROTO_OUTPUT_DIR}/${GRPC_CUSTOM_PATH}
++
++set(MPM_SERVER_PROTO_PYTHON_FILES
++    "${PROTO_OUTPUT_DIR}/usrp_mpm/mpm_server_pb2.py"
+ )
+-# Using a custom command instead of protobuf_generate because the latter does not allow adding a custom package path
+-# as described in https://grpc.io/docs/languages/python/basics/#generating-grpc-interfaces-with-custom-package-path
+-# Note: `python -m grpc_tools.protoc` corresponds to `protoc --plugin=protoc-gen-grpc_python=grpc_python_plugin`
+-set(MPM_SERVER_PROTO_GRPC_PYTHON_FILES ${PROTO_OUTPUT_DIR}/${GRPC_CUSTOM_PATH}/mpm_server_pb2_grpc.py)
++
++set(MPM_SERVER_PROTO_GRPC_PYTHON_FILES
++    "${PROTO_OUTPUT_DIR}/usrp_mpm/mpm_server_pb2_grpc.py"
++)
++
+ add_custom_command(
+     OUTPUT
++        ${MPM_SERVER_PROTO_PYTHON_FILES}
+         ${MPM_SERVER_PROTO_GRPC_PYTHON_FILES}
+     COMMAND
+-        ${Protobuf_PROTOC_EXECUTABLE} --proto_path=${GRPC_CUSTOM_PATH}=${PROTO_DIR} --grpc_python_out=${PROTO_OUTPUT_DIR} --plugin=protoc-gen-grpc_python=${GRPC_PYTHON_PLUGIN} ${PROTO_DIR}/mpm_server.proto
++        ${CMAKE_COMMAND} -E make_directory
++        "${PROTO_OUTPUT_DIR}/usrp_mpm"
++    COMMAND
++        ${PYTHON_EXECUTABLE} -m grpc_tools.protoc
++        "-Iusrp_mpm=${PROTO_DIR}"
++        "--python_out=${PROTO_OUTPUT_DIR}"
++        "--grpc_python_out=${PROTO_OUTPUT_DIR}"
++        "${PROTO_FILE}"
+     DEPENDS
+-        ${PROTO_DIR}/mpm_server.proto
+-    COMMENT "Generating gRPC Python stubs for MPM server"
++        "${PROTO_FILE}"
++    COMMENT "Generating MPM gRPC Python sources"
+     VERBATIM
+ )
+ 

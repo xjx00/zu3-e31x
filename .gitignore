@@ -1,7 +1,12 @@
-/build/
-/output/
-/packages/
-*.rsa
+# Temporary host build tools
+.host-wheels/
+.host-python/
+
+# Python
+__pycache__/
+*.pyc
+
+# Build outputs
+bin/
+logs/
 *.apk
-*.cpio
-*.cpio.gz

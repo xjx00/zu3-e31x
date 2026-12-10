@@ -1,0 +1,23 @@
+diff --git a/mpm/CMakeLists.txt b/mpm/CMakeLists.txt
+index 0d989dc..fe7c749 100644
+--- a/mpm/CMakeLists.txt
++++ b/mpm/CMakeLists.txt
+@@ -81,9 +81,6 @@ endmacro(USRP_PERIPHS_ADD_OBJECT)
+ # other platforms.
+ message(STATUS "")
+ message(STATUS "Configuring Boost C++ Libraries...")
+-set(BOOST_REQUIRED_COMPONENTS
+-    system
+-)
+ # Same as with Python version: MPM might work with other versions of Boost,
+ # but we don't make any guarantees.
+ set(MPM_BOOST_VERSION "1.66")
+@@ -92,7 +89,7 @@ set(MPM_BOOST_VERSION "1.66")
+ # takes effect if the build is happening on a system where the FindBoost.cmake
+ # file is older than ${MPM_BOOST_VERSION}, which is usually not the case.
+ set(Boost_ADDITIONAL_VERSIONS ${MPM_BOOST_VERSION})
+-find_package(Boost ${MPM_BOOST_VERSION} COMPONENTS ${BOOST_REQUIRED_COMPONENTS})
++find_package(Boost ${MPM_BOOST_VERSION} REQUIRED)
+ 
+ include_directories(${Boost_INCLUDE_DIRS})
+ link_directories(${Boost_LIBRARY_DIRS})
