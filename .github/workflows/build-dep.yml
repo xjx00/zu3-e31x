@@ -5,6 +5,9 @@ on:
     tags:
       - 'openwrt-deps-*'
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -12,32 +15,39 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Get OpenWrt version
+        id: version
+        run: |
+          VERSION="${GITHUB_REF_NAME#openwrt-deps-}"
+          VERSION="${VERSION%-r*}"
+          echo "openwrt=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Build APK
         uses: openwrt/gh-action-sdk@main
         env:
-          ARCH: aarch64_generic-25.12.6
+          ARCH: aarch64_generic-${{ steps.version.outputs.openwrt }}
           FEED_DIR: ${{ github.workspace }}/custom
           FEEDNAME: thunderind
           PACKAGES: >-
             python-grpcio
             python-protobuf
             python-pyudev
-          PRIVATE_KEY: ${{ secrets.APK_PRIVATE_KEY }}
+          PRIVATE_KEY: ${{ secrets.OPENWRT_APK_PRIVATE_KEY }}
           INDEX: '1'
           V: s
 
       - name: Package APK
         run: |
-          tar -czf openwrt-deps-25.12.6-aarch64.tar.gz \
+          tar -czf "${GITHUB_REF_NAME}.tar.gz" \
             -C bin/packages/aarch64_generic .
 
       - name: Publish Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create openwrt-deps-25.12.6-r1 \
-            openwrt-deps-25.12.6-aarch64.tar.gz \
-            --target "$GITHUB_SHA" \
-            --title "OpenWrt 25.12.6 ARM64 Dependencies" \
+          gh release create "$GITHUB_REF_NAME" \
+            "${GITHUB_REF_NAME}.tar.gz" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
             --notes "Dependencies for ThunderZU MPMD" \
             --latest=false
