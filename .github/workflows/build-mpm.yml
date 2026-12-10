@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: mpm-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   OPENWRT_VERSION: '25.12.6'
   PYTHON_VERSION: '3.13'
@@ -48,7 +52,7 @@ jobs:
           NO_REFRESH_CHECK: '1'
           NO_SHFMT_CHECK: '1'
           INDEX: '1'
-          V: s
+          V: '0'
 
       - name: Publish Release
         env:

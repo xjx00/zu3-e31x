@@ -96,10 +96,13 @@ define Build/Configure
 	printf '%s\n' \
 		'#!/bin/sh' \
 		'export PYTHONPATH="$(HOST_TOOLS_DIR)"' \
-		'exec "$(HOST_PYTHON)" "$$@"' \
+		'exec "$(HOST_PYTHON)" "$$$$@"' \
 		> $(HOST_PYTHON_WRAPPER)
 
 	chmod +x $(HOST_PYTHON_WRAPPER)
+
+	$(HOST_PYTHON_WRAPPER) -c 'import sys; print(sys.version)'
+	$(HOST_PYTHON_WRAPPER) -c 'import mako, grpc_tools'
 
 	$(call Build/Configure/Default)
 endef
