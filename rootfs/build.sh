@@ -96,13 +96,6 @@ iface $NETWORK_IF inet static
     address $IP_ADDRESS
 NET
 
-sed -i '/^tty[1-6]::respawn:/s/^/#/' "$ROOTFS/etc/inittab"
-sed -i "/^${CONSOLE}::/d" "$ROOTFS/etc/inittab"
-printf '%s::respawn:/sbin/getty -L %s %s vt100\n' "$CONSOLE" "$BAUDRATE" "$CONSOLE" >> "$ROOTFS/etc/inittab"
-if [[ -f "$ROOTFS/etc/securetty" ]]; then
-    grep -qxF "$CONSOLE" "$ROOTFS/etc/securetty" || echo "$CONSOLE" >> "$ROOTFS/etc/securetty"
-fi
-
 # Enable the same OpenRC services as the previous build script.
 rc_add() { chroot "$ROOTFS" /sbin/rc-update add "$1" "$2"; }
 for level in sysinit boot default; do
@@ -129,10 +122,46 @@ if [[ -d "$BASE_DIR/overlay" ]]; then
     cp -a "$BASE_DIR/overlay/." "$ROOTFS/"
 fi
 
+# ThunderZU development console: normal getty/login with an empty root password.
+# Apply after overlay so the console and account settings are consistent.
+sed -i '/^[[:space:]]*tty[1-6]::respawn:/s/^/# /' "$ROOTFS/etc/inittab"
+sed -i "/^${CONSOLE}:/d" "$ROOTFS/etc/inittab"
+printf '%s::respawn:/sbin/getty -L %s %s vt100\n' \
+    "$CONSOLE" "$BAUDRATE" "$CONSOLE" >> "$ROOTFS/etc/inittab"
+
+if [[ -f "$ROOTFS/etc/securetty" ]]; then
+    grep -qxF "$CONSOLE" "$ROOTFS/etc/securetty" ||
+        printf '%s\n' "$CONSOLE" >> "$ROOTFS/etc/securetty"
+fi
+
+# Remove the root password hash (do not merely unlock the account).
+chroot "$ROOTFS" passwd -d root
+
+# Embedded kernel: drivers are built in; no RTC is exposed to userspace.
+# Keep eudev and the other OpenRC services unchanged.
+for level in "$ROOTFS"/etc/runlevels/*; do
+    [[ -d "$level" ]] || continue
+    for service in modules hwdrivers hwclock swclock; do
+        rm -f "$level/$service"
+    done
+done
+: > "$ROOTFS/etc/modules"
+
+# The current kernel does not expose this BPF sysctl.
+for file in "$ROOTFS/etc/sysctl.conf" \
+    "$ROOTFS"/etc/sysctl.d/*.conf \
+    "$ROOTFS"/usr/lib/sysctl.d/*.conf; do
+    [[ -f "$file" ]] || continue
+    sed -i '/^[[:space:]]*kernel\.unprivileged_bpf_disabled[[:space:]]*=/s/^/# /' "$file"
+done
+
 # Verify the installed package and the custom module (without opening hardware).
 chroot "$ROOTFS" /bin/sh -ec '
     test -x /init
     test -x /sbin/openrc
+    test -x /bin/sh
+    grep -Fxq "ttyPS0::respawn:/sbin/getty -L 115200 ttyPS0 vt100" /etc/inittab
+    grep -q "^root::" /etc/shadow
     apk info -e uhd-mpm
     python3 -c "import usrp_mpm; from usrp_mpm.periph_manager.e31x import e31x; assert e31x.description.startswith(\"ThunderZU\")"
 '
