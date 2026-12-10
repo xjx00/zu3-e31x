@@ -1,0 +1,7 @@
+#!/bin/sh
+build_time="$(cat /etc/build-time)" || exit 0
+current_time="$(date +%s)" || exit 0
+if [ "$current_time" -lt "$build_time" ]; then
+    date -u -s "@$build_time" >/dev/null || echo 'Unable to initialize system clock' >&2
+fi
+exit 0

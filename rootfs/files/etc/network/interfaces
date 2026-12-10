@@ -1,0 +1,12 @@
+auto lo
+iface lo inet loopback
+
+# PL NIXGE internal interface (FPGA CHDR endpoint is 169.254.0.2)
+auto eth0
+iface eth0 inet static
+    address 169.254.0.1/24
+
+# PS GEM3 external interface
+auto eth1
+iface eth1 inet static
+    address 192.168.10.2/24

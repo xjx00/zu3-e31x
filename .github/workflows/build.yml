@@ -17,24 +17,19 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     if: github.ref == 'refs/heads/main'
-
     container:
       image: alpine:3.23
       options: --user root
-
     defaults:
       run:
         shell: sh -e {0}
-
     steps:
       - name: Setup ARM64 compatibility
         uses: laverdet/alpine-arm64@7f0f72ee2f71eb2324e5888e8b6e42b1b53e6160
-
       - name: Checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
-
       - name: Setup Alpine Linux
         run: |
           apk add --no-cache \
@@ -42,13 +37,17 @@ jobs:
           uname -m
           cat /etc/alpine-release
           gcc -dumpmachine
-
       - name: Install build dependencies
         working-directory: custom/uhd-mpm
         run: |
           . ./APKBUILD
-          apk add --no-cache $makedepends $depends
-
+          P=/tmp/py3-pyroute2-0.7.12-r1.apk
+          curl -fL --retry 3 -o "$P" \
+            https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/py3-pyroute2-0.7.12-r1.apk
+          apk verify "$P"
+          apk add --no-cache "$P" $makedepends $depends
+          python3 -c 'import pyroute2; assert pyroute2.__version__ == "0.7.12", pyroute2.__version__'
+          rm -f "$P"
       - name: Build and sign APK
         working-directory: custom/uhd-mpm
         env:
@@ -68,8 +67,6 @@ jobs:
           unset APK_PRIVATE_KEY APK_PUBLIC_KEY
           chmod 600 "$KEY"
           chmod 644 "$KEY.pub"
-
-          # Verify the public key matches the private key.
           openssl pkey -in "$KEY" -pubout -outform DER -out "$KEY.derived"
           openssl pkey -pubin -in "$KEY.pub" -outform DER -out "$KEY.expected"
           cmp "$KEY.derived" "$KEY.expected"
@@ -78,7 +75,6 @@ jobs:
           umask 022
           install -m644 "$KEY.pub" "$GITHUB_WORKSPACE/packages/thunderzu.rsa.pub"
           abuild -F -P "$GITHUB_WORKSPACE/packages"
-
       - name: Verify packages
         run: |
           set -- packages/custom/aarch64/*.apk
@@ -88,7 +84,6 @@ jobs:
           done
           test -f packages/custom/aarch64/APKINDEX.tar.gz
           ls -lhR packages/
-
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

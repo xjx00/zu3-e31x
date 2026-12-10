@@ -1,0 +1,10 @@
+::sysinit:/etc/early-clock
+::sysinit:/sbin/openrc sysinit
+::sysinit:/sbin/openrc boot
+::wait:/sbin/openrc default
+
+ttyPS0::respawn:/sbin/getty -L 115200 ttyPS0 vt100
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc shutdown
+::shutdown:/bin/umount -a -r

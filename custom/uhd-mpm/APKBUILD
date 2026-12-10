@@ -1,6 +1,6 @@
 pkgname=uhd-mpm
 pkgver=4.11.0.0
-pkgrel=1
+pkgrel=3
 _commit=0d7ed3b1a4e301032b0c6b04799d7631c5098528
 pkgdesc="USRP Module Peripheral Manager for E310"
 url="https://github.com/EttusResearch/uhd"
@@ -15,7 +15,7 @@ depends="
     py3-grpcio
     py3-protobuf
     py3-udev
-    py3-pyroute2
+    py3-pyroute2=0.7.12-r1
     py3-six
     py3-netaddr
     py3-libgpiod
