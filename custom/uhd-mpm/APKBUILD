@@ -1,6 +1,6 @@
 pkgname=uhd-mpm
 pkgver=4.11.0.0
-pkgrel=0
+pkgrel=1
 _commit=0d7ed3b1a4e301032b0c6b04799d7631c5098528
 pkgdesc="USRP Module Peripheral Manager for E310"
 url="https://github.com/EttusResearch/uhd"
@@ -39,9 +39,16 @@ makedepends="
 source="
     uhd-$_commit.tar.gz::https://github.com/EttusResearch/uhd/archive/$_commit.tar.gz
     alpine.patch
+    e31x.py
 "
 
 builddir="$srcdir/uhd-$_commit"
+
+prepare() {
+    default_prepare
+    install -m644 "$srcdir/e31x.py" \
+        "$builddir/mpm/python/usrp_mpm/periph_manager/e31x.py"
+}
 
 build() {
     cmake -S mpm -B build -G Ninja \
@@ -59,8 +66,14 @@ build() {
 
 package() {
     DESTDIR="$pkgdir" cmake --install build
+    local installed
+    installed="$(find "$pkgdir/usr" -type f -path '*/usrp_mpm/periph_manager/e31x.py')"
+    test -n "$installed"
+    cmp "$srcdir/e31x.py" "$installed"
 }
+
 sha512sums="
 d4ca7b494e9deddbd8c20cd29f5c13bece79fc45c3387beb4de287fd260a3ac11e9c109c5eb4429d88f12c48349ae2cdb04f95d4c32c58cd399e025ac306986f  uhd-0d7ed3b1a4e301032b0c6b04799d7631c5098528.tar.gz
 5f5ddbf2ad396bd6393ab92b61e38135679e612b6b5f066229226ca36d4656342b777457bfc6a5423f623df26fcf5d78d5aeb589c9abe20b1caec0ceb04845f7  alpine.patch
+dc27d65ca145ed0a948f663cb945faa2abf3303dac458b2746d43d9ff8eea371120e8734fc5697c91218dc261d34837f4444a9c14752fd79a0b1167d0a9888a9  e31x.py
 "
