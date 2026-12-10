@@ -1,7 +1,9 @@
 name: Build OpenWrt Dependencies
 
 on:
-  workflow_dispatch:
+  push:
+    tags:
+      - 'openwrt-deps-*'
 
 jobs:
   build:
