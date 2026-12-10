@@ -31,11 +31,16 @@ if [[ -f "$ROOTFS/etc/sysctl.conf" ]]; then
     sed -i '/^[[:space:]]*net\.ipv4\.ip_forward[[:space:]]*=/d' "$ROOTFS/etc/sysctl.conf"
 fi
 
-# The kernel has legacy NAT, but not NFT_COMPAT. MPM owns the forwarding rules.
-for cmd in iptables iptables-save iptables-restore; do
-    chroot "$ROOTFS" test -x "/usr/sbin/$cmd-legacy"
-    ln -sfn "$cmd-legacy" "$ROOTFS/usr/sbin/$cmd"
+# Select legacy iptables backend.
+for suffix in "" "-save" "-restore"; do
+    target="iptables-legacy${suffix}"
+    link="iptables${suffix}"
+
+    chroot "$ROOTFS" test -x "/usr/sbin/$target"
+
+    ln -sfn "$target" "$ROOTFS/usr/sbin/$link"
 done
+
 chroot "$ROOTFS" iptables --version | grep -F '(legacy)'
 
 # Standard getty/login, with an empty root password (development only).
