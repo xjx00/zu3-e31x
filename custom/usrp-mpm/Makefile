@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=usrp-mpm
 PKG_VERSION:=4.11.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/EttusResearch/uhd.git
@@ -58,15 +58,17 @@ define Package/usrp-mpm
   DEPENDS:=@aarch64 \
     +libstdcpp \
     +libudev-zero \
-    +python3 \
-    +python3-gevent \
-    +python3-pyroute2 \
-    +python3-six
+    +python3
 
+  # These modules are imported at runtime and installed from binary feeds.
   EXTRA_DEPENDS:= \
+    python3-gevent (>=25.9.1), \
     python3-grpcio (>=1.86.0), \
+    python3-netaddr (>=1.3.0), \
     python3-protobuf (>=7.36.2), \
-    python3-pyudev (>=0.24.5)
+    python3-pyroute2 (>=0.7.9), \
+    python3-pyudev (>=0.24.5), \
+    python3-six (>=1.16.0)
 endef
 
 define Package/usrp-mpm/description
