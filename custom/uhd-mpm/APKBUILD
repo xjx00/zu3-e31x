@@ -48,6 +48,12 @@ prepare() {
     default_prepare
     install -m644 "$srcdir/e31x.py" \
         "$builddir/mpm/python/usrp_mpm/periph_manager/e31x.py"
+
+    sed -i \
+        -e 's/return 1.2e9;/return 0.0;/' \
+        -e 's/return 2.6e9;/return 0.0;/' \
+        -e 's/return 2940.0e6;/return 0.0;/' \
+        "$builddir/mpm/include/mpm/ad9361/e31x_defaults.hpp"
 }
 
 build() {
