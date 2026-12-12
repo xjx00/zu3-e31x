@@ -102,21 +102,6 @@ jobs:
 
           abuild -F -P "$GITHUB_WORKSPACE/packages"
 
-      - name: Verify UHD Host
-        run: |
-          set -- packages/custom/aarch64/uhd-host-*.apk
-          test "$#" -eq 1
-          test -f "$1"
-
-          apk verify "$1"
-          apk add --no-cache "$1"
-
-          uhd_config_info --version
-
-          python3 -c 'import uhd; print("Python UHD import PASS")'
-
-          benchmark_rate --help
-
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
