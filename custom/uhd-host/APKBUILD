@@ -57,7 +57,7 @@ build() {
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DPYTHON_EXECUTABLE=/usr/bin/python3 \
-        -DUHD_VERSION="$pkgver-g0d7ed3b1" \
+        -DUHD_VERSION="$pkgver" \
         -Dprotobuf_MODULE_COMPATIBLE=ON \
         -DProtobuf_PROTOC_EXECUTABLE:FILEPATH=/usr/bin/protoc \
         -DNEON_SIMD_ENABLE=ON \
