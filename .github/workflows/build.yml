@@ -6,7 +6,7 @@ on:
     branches:
       - main
     paths:
-      - 'custom/**'
+      - 'custom/uhd-mpm/**'
       - '.github/workflows/build.yml'
 
 permissions:

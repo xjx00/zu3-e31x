@@ -1,0 +1,102 @@
+pkgname=uhd-host
+pkgver=4.11.0.0
+pkgrel=0
+
+_commit=0d7ed3b1a4e301032b0c6b04799d7631c5098528
+
+pkgdesc="USRP Hardware Driver Host for ThunderZU"
+url="https://github.com/EttusResearch/uhd"
+arch="aarch64"
+license="GPL-3.0-or-later"
+
+options="!check"
+
+depends="
+    python3~3.12
+    py3-numpy
+    py3-mako
+    py3-ruamel.yaml
+    py3-requests
+"
+
+makedepends="
+    cmake
+    ninja
+    boost-dev
+    python3-dev
+    py3-numpy-dev
+    py3-pybind11-dev
+    py3-setuptools
+    grpc-dev
+    protobuf-dev
+    protoc
+    grpc-plugins
+    pkgconf
+    linux-headers
+"
+
+source="
+    uhd-$_commit.tar.gz::https://github.com/EttusResearch/uhd/archive/$_commit.tar.gz
+"
+
+builddir="$srcdir/uhd-$_commit"
+
+build() {
+    cmake -S host -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_INSTALL_LIBDIR=lib \
+        -DPYTHON_EXECUTABLE=/usr/bin/python3 \
+        -DUHD_VERSION="$pkgver-g0d7ed3b1" \
+        -DNEON_SIMD_ENABLE=ON \
+        -DENABLE_LIBUHD=ON \
+        -DENABLE_C_API=ON \
+        -DENABLE_PYTHON_API=ON \
+        -DENABLE_PYMOD_UTILS=OFF \
+        -DENABLE_EXAMPLES=ON \
+        -DENABLE_UTILS=ON \
+        -DENABLE_TESTS=OFF \
+        -DENABLE_MPMD=ON \
+        -DENABLE_E300=ON \
+        -DENABLE_E320=OFF \
+        -DENABLE_N300=OFF \
+        -DENABLE_N320=OFF \
+        -DENABLE_X300=OFF \
+        -DENABLE_X400=OFF \
+        -DENABLE_B100=OFF \
+        -DENABLE_B200=OFF \
+        -DENABLE_B300=OFF \
+        -DENABLE_USRP1=OFF \
+        -DENABLE_USRP2=OFF \
+        -DENABLE_USB=OFF \
+        -DENABLE_OCTOCLOCK=OFF \
+        -DENABLE_DPDK=OFF \
+        -DENABLE_SIM=OFF \
+        -DENABLE_RFNOC_DEV=OFF
+
+    cmake --build build --parallel 4
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+
+    # Verify essential host utilities.
+    test -x "$pkgdir/usr/bin/uhd_config_info"
+    test -x "$pkgdir/usr/bin/uhd_find_devices"
+    test -x "$pkgdir/usr/bin/uhd_usrp_probe"
+    test -x "$pkgdir/usr/lib/uhd/examples/benchmark_rate"
+
+    # Do not package MPM in the host APK.
+    test ! -e "$pkgdir/usr/bin/usrp_hwd.py"
+
+    # Make benchmark_rate directly accessible from PATH.
+    ln -s ../lib/uhd/examples/benchmark_rate \
+        "$pkgdir/usr/bin/benchmark_rate"
+
+    ln -s ../lib/uhd/examples/rx_samples_to_file \
+        "$pkgdir/usr/bin/rx_samples_to_file"
+}
+
+sha512sums="
+d4ca7b494e9deddbd8c20cd29f5c13bece79fc45c3387beb4de287fd260a3ac11e9c109c5eb4429d88f12c48349ae2cdb04f95d4c32c58cd399e025ac306986f  uhd-0d7ed3b1a4e301032b0c6b04799d7631c5098528.tar.gz
+"
